@@ -61,4 +61,6 @@ def main():
     print(f"\nYou can now start the FastAPI service with: python run_service.py")
 
 if __name__ == "__main__":
+    # Change to script's directory for portable relative path mapping
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
     main()
