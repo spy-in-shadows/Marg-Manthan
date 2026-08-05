@@ -35,6 +35,7 @@ STATION_INDEX_PATH = "../data/station_index.json"
 TRAIN_INDEX_PATH = "../data/train_index.json"
 STATION_NAMES_PATH = "../data/station_names.json"
 TRAIN_TIMETABLE_PATH = "../data/train_timetable.json"
+RUNNING_DAYS_PATH = "../data/running_days.json"
 
 
 class RouteRequest(BaseModel):
@@ -74,6 +75,7 @@ class TrainSegment(BaseModel):
     from_station_name: Optional[str] = None
     to_station_name: Optional[str] = None
     class_details: List[ClassDetail] = []
+    running_days: Optional[dict] = None
 
 
 class Route(BaseModel):
@@ -106,13 +108,24 @@ async def startup_event():
         graph_builder.build_graph()
         graph_builder.save_graph(GRAPH_PATH, STATION_INDEX_PATH, TRAIN_INDEX_PATH, STATION_NAMES_PATH, TRAIN_TIMETABLE_PATH)
     
+    # Load running days mapping if it exists
+    import json
+    running_days = {}
+    if os.path.exists(RUNNING_DAYS_PATH):
+        try:
+            with open(RUNNING_DAYS_PATH, 'r', encoding='utf-8') as f:
+                running_days = json.load(f)
+        except Exception as e:
+            print(f"Failed to load running days index: {e}")
+
     # Initialize route searcher
     route_searcher = RouteSearcher(
         graph_builder.graph,
         graph_builder.station_index,
         graph_builder.reverse_station_index,
         graph_builder.train_index,
-        graph_builder.train_timetable
+        graph_builder.train_timetable,
+        running_days=running_days
     )
     
     print("Service initialized successfully!")

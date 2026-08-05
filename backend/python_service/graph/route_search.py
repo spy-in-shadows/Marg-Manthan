@@ -7,12 +7,13 @@ import heapq
 class RouteSearcher:
     """Implements various route search algorithms on the railway graph."""
     
-    def __init__(self, graph: nx.DiGraph, station_index: Dict[str, int], reverse_station_index: Dict[int, str], train_index: Dict[str, List[str]], train_timetable: Dict[str, List[Dict]]):
+    def __init__(self, graph: nx.DiGraph, station_index: Dict[str, int], reverse_station_index: Dict[int, str], train_index: Dict[str, List[str]], train_timetable: Dict[str, List[Dict]], running_days: Optional[Dict[str, Dict[str, bool]]] = None):
         self.graph = graph
         self.station_index = station_index
         self.reverse_station_index = reverse_station_index
         self.train_index = train_index
         self.train_timetable = train_timetable
+        self.running_days = running_days or {}
         
         # Build index mapping station_code -> list of (train_no, stop_index)
         self.station_trains = {}
@@ -97,6 +98,13 @@ class RouteSearcher:
                     dep_minutes = int(dep_parts[1])
                     
                     dep_datetime = datetime(journey_date.year, journey_date.month, journey_date.day, dep_hours, dep_minutes)
+                    
+                    weekdays = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+                    src_dep_date = dep_datetime - timedelta(days=(stop_src.get('day', 1) - 1))
+                    src_weekday = weekdays[src_dep_date.weekday()]
+                    if not self.running_days.get(str(t_no), {}).get(src_weekday, True):
+                        continue
+                        
                     arr_datetime = dep_datetime + timedelta(minutes=travel_time)
                     
                     # Check deadline constraint
@@ -117,7 +125,8 @@ class RouteSearcher:
                             'distance': int(distance),
                             'travel_time': int(travel_time),
                             'departure_date': dep_datetime.strftime("%Y-%m-%d"),
-                            'arrival_date': arr_datetime.strftime("%Y-%m-%d")
+                            'arrival_date': arr_datetime.strftime("%Y-%m-%d"),
+                            'running_days': self.running_days.get(str(t_no), {})
                         }],
                         'total_distance': int(distance),
                         'total_time': int(travel_time),
@@ -237,9 +246,16 @@ class RouteSearcher:
                 dep_hours = int(dep_parts[0])
                 dep_minutes = int(dep_parts[1])
                 
+                weekdays = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+                
                 # If last_train is None: first train departure is on the journey_date
                 if last_train is None:
                     dep_datetime = datetime(journey_date.year, journey_date.month, journey_date.day, dep_hours, dep_minutes)
+                    # Check if train runs on this day from its source station
+                    src_dep_date = dep_datetime - timedelta(days=(stop_u.get('day', 1) - 1))
+                    src_weekday = weekdays[src_dep_date.weekday()]
+                    if not self.running_days.get(str(t_no), {}).get(src_weekday, True):
+                        continue
                     waiting_time = 0
                     penalty = 0
                 else:
@@ -248,6 +264,19 @@ class RouteSearcher:
                     # Connection must have at least a 15-minute wait buffer. If not, it's the next day's run.
                     if dep_datetime < current_datetime + timedelta(minutes=15):
                         dep_datetime += timedelta(days=1)
+                    
+                    # Advance dep_datetime until the train runs on that day of the week
+                    days_advanced = 0
+                    while days_advanced < 7:
+                        src_dep_date = dep_datetime - timedelta(days=(stop_u.get('day', 1) - 1))
+                        src_weekday = weekdays[src_dep_date.weekday()]
+                        if self.running_days.get(str(t_no), {}).get(src_weekday, True):
+                            break
+                        dep_datetime += timedelta(days=1)
+                        days_advanced += 1
+                        
+                    if days_advanced >= 7:
+                        continue
                     
                     waiting_time = int((dep_datetime - current_datetime).total_seconds() / 60)
                     if waiting_time > 1080:  # Max 18 hours layout wait
@@ -303,7 +332,8 @@ class RouteSearcher:
                         'distance': int(distance),
                         'travel_time': int(travel_time),
                         'departure_date': dep_datetime.strftime("%Y-%m-%d"),
-                        'arrival_date': arrival_datetime.strftime("%Y-%m-%d")
+                        'arrival_date': arrival_datetime.strftime("%Y-%m-%d"),
+                        'running_days': self.running_days.get(str(t_no), {})
                     }
                     
                     # A* Priority Cost = accumulated_cost + heuristic(v)

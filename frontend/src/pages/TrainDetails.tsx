@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import axios from "axios";
+import api from "../services/api";
 import { Clock, Loader2, AlertCircle } from "lucide-react";
 
 interface RouteSegment {
@@ -34,7 +34,7 @@ export default function TrainDetails() {
       setLoading(true);
       setError(null);
       try {
-        const response = await axios.get(`http://localhost:3000/train/${trainNo}`);
+        const response = await api.get(`/train/${trainNo}`);
         setData(response.data);
       } catch (err: any) {
         console.error("Error fetching train details:", err);

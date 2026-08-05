@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import api from "../services/api";
 
 interface Station {
   code: string;
@@ -55,7 +55,7 @@ export default function Home() {
 
     const timer = setTimeout(async () => {
       try {
-        const response = await axios.get(`http://localhost:3000/stations?q=${source}`);
+        const response = await api.get(`/stations?q=${source}`);
         setSourceSuggestions(response.data);
       } catch (err) {
         console.error("Autocomplete failed:", err);
@@ -79,7 +79,7 @@ export default function Home() {
 
     const timer = setTimeout(async () => {
       try {
-        const response = await axios.get(`http://localhost:3000/stations?q=${dest}`);
+        const response = await api.get(`/stations?q=${dest}`);
         setDestSuggestions(response.data);
       } catch (err) {
         console.error("Autocomplete failed:", err);
@@ -353,17 +353,28 @@ export default function Home() {
             alt="Vande Bharat Express"
           />
           {/* Glow overlay */}
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent"></div>
-          <div className="relative z-10 text-white space-y-2">
-            <span className="text-[10px] bg-orange-500 text-white px-2 py-0.5 rounded font-black tracking-widest uppercase">
-              Vande Bharat Express
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/30 to-transparent"></div>
+          <div className="relative z-10 text-white space-y-4 max-w-lg">
+            <span className="text-[10px] bg-orange-500 text-white px-2 py-0.5 rounded font-black tracking-widest uppercase inline-block">
+              Marg-Manthan
             </span>
             <h2 className="text-3xl sm:text-4xl font-black uppercase tracking-tight leading-none text-white">
-              Indian Railways
+              No Direct Tickets?<br />Beat the Waitlist.
             </h2>
-            <p className="text-xs sm:text-sm text-gray-300 font-bold tracking-wide">
-              Safety | Security | Punctuality
+            <p className="text-xs sm:text-sm text-gray-300 font-bold tracking-wide leading-relaxed">
+              Discover alternate routes by combining different trains at transit stations. Find reliable connecting journeys automatically when direct trains are fully booked.
             </p>
+            <div className="flex flex-wrap gap-2 pt-2">
+              <span className="text-[9px] bg-white/10 border border-white/20 px-2 py-1 rounded-md font-extrabold backdrop-blur-sm">
+                🎟️ Alternate Seat Options
+              </span>
+              <span className="text-[9px] bg-white/10 border border-white/20 px-2 py-1 rounded-md font-extrabold backdrop-blur-sm">
+                ⏱️ Optimized Layovers
+              </span>
+              <span className="text-[9px] bg-white/10 border border-white/20 px-2 py-1 rounded-md font-extrabold backdrop-blur-sm">
+                🚉 8,600+ Stations Synced
+              </span>
+            </div>
           </div>
         </div>
       </div>

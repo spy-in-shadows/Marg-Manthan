@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import axios from "axios";
+import api from "../services/api";
 import { Train, Network, ArrowRight, Loader2, AlertCircle } from "lucide-react";
 
 interface PassingTrain {
@@ -44,7 +44,7 @@ export default function StationDetails() {
       setLoading(true);
       setError(null);
       try {
-        const response = await axios.get(`http://localhost:3000/station/${stationCode}`);
+        const response = await api.get(`/station/${stationCode}`);
         setData(response.data);
       } catch (err: any) {
         console.error("Error fetching station details:", err);

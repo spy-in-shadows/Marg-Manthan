@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useSearchParams, Link } from "react-router-dom";
-import axios from "axios";
+import api from "../services/api";
 
 interface ClassDetail {
   class_type: string;
@@ -23,6 +23,7 @@ interface TrainSegment {
   from_station_name?: string;
   to_station_name?: string;
   class_details: ClassDetail[];
+  running_days?: { [key: string]: boolean };
 }
 
 interface Route {
@@ -34,14 +35,140 @@ interface Route {
   waiting_time: number;
 }
 
+const renderRunningDays = (runningDays?: { [key: string]: boolean }) => {
+  const days = [
+    { label: "M", key: "MON" },
+    { label: "T", key: "TUE" },
+    { label: "W", key: "WED" },
+    { label: "T", key: "THU" },
+    { label: "F", key: "FRI" },
+    { label: "S", key: "SAT" },
+    { label: "S", key: "SUN" }
+  ];
+
+  if (!runningDays || Object.keys(runningDays).length === 0) {
+    return (
+      <span className="flex gap-1 items-center">
+        Runs On:{" "}
+        {days.map((d, idx) => (
+          <span key={idx} className="font-extrabold text-slate-800 dark:text-slate-200">{d.label}</span>
+        ))}
+      </span>
+    );
+  }
+
+  return (
+    <span className="flex gap-1 items-center">
+      Runs On:{" "}
+      {days.map((d, idx) => {
+        const active = runningDays[d.key];
+        return (
+          <span
+            key={idx}
+            className={`w-3.5 h-3.5 flex items-center justify-center rounded-md text-[8px] font-black ${
+              active
+                ? "bg-orange-500 text-white"
+                : "text-gray-400 dark:text-slate-600 bg-slate-200/50 dark:bg-slate-800"
+            }`}
+            title={`${d.key}: ${active ? "Runs" : "Doesn't run"}`}
+          >
+            {d.label}
+          </span>
+        );
+      })}
+    </span>
+  );
+};
+
 export default function Results() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const source = searchParams.get("source") || "";
   const destination = searchParams.get("destination") || "";
   const initialMode = searchParams.get("mode") || "time";
   const date = searchParams.get("date") || "";
   const deadline = searchParams.get("deadline") || "";
   const maxBudget = searchParams.get("budget") || "";
+
+  // Inline editing states for From / To stations
+  const [isEditing, setIsEditing] = useState(false);
+  const [editSource, setEditSource] = useState(source);
+  const [editSourceCode, setEditSourceCode] = useState(source);
+  const [editDest, setEditDest] = useState(destination);
+  const [editDestCode, setEditDestCode] = useState(destination);
+  const [editDate, setEditDate] = useState(date);
+  const [editBudget, setEditBudget] = useState(maxBudget);
+
+  const [sourceSuggestions, setSourceSuggestions] = useState<any[]>([]);
+  const [destSuggestions, setDestSuggestions] = useState<any[]>([]);
+  const [showSourceSuggestions, setShowSourceSuggestions] = useState(false);
+  const [showDestSuggestions, setShowDestSuggestions] = useState(false);
+
+  const editSourceRef = useRef<HTMLDivElement>(null);
+  const editDestRef = useRef<HTMLDivElement>(null);
+
+  // Sync edits if source/destination query params change
+  useEffect(() => {
+    setEditSource(source);
+    setEditSourceCode(source);
+    setEditDest(destination);
+    setEditDestCode(destination);
+    setEditDate(date);
+    setEditBudget(maxBudget);
+  }, [source, destination, date, maxBudget]);
+
+  // Debounced autocomplete for editSource
+  useEffect(() => {
+    if (editSource.length < 2) {
+      setSourceSuggestions([]);
+      return;
+    }
+    if (editSource.endsWith(`(${editSourceCode})`)) {
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const response = await api.get(`/stations?q=${editSource}`);
+        setSourceSuggestions(response.data);
+      } catch (err) {
+        console.error("Autocomplete failed:", err);
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [editSource, editSourceCode]);
+
+  // Debounced autocomplete for editDest
+  useEffect(() => {
+    if (editDest.length < 2) {
+      setDestSuggestions([]);
+      return;
+    }
+    if (editDest.endsWith(`(${editDestCode})`)) {
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const response = await api.get(`/stations?q=${editDest}`);
+        setDestSuggestions(response.data);
+      } catch (err) {
+        console.error("Autocomplete failed:", err);
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [editDest, editDestCode]);
+
+  // Click outside to close suggestion dropdowns
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (editSourceRef.current && !editSourceRef.current.contains(event.target as Node)) {
+        setShowSourceSuggestions(false);
+      }
+      if (editDestRef.current && !editDestRef.current.contains(event.target as Node)) {
+        setShowDestSuggestions(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   const [routes, setRoutes] = useState<Route[]>([]);
   const [loading, setLoading] = useState(true);
@@ -92,8 +219,8 @@ export default function Results() {
       setLoading(true);
       setError(null);
       try {
-        const response = await axios.get(
-          `http://localhost:3000/search?source=${source}&destination=${destination}&mode=${initialMode}&date=${date}&deadline=${deadline}&budget=${maxBudget}`
+        const response = await api.get(
+          `/search?source=${source}&destination=${destination}&mode=${initialMode}&date=${date}&deadline=${deadline}&budget=${maxBudget}`
         );
         const dataRoutes = response.data.routes || [];
         setRoutes(dataRoutes);
@@ -173,9 +300,74 @@ export default function Results() {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 space-y-4">
-        <div className="animate-spin rounded-full h-12 w-12 border-4 border-t-orange-500 border-blue-900"></div>
-        <p className="text-sm font-bold text-gray-500 animate-pulse">Searching optimal alternate routes...</p>
+      <div className="w-full max-w-7xl mx-auto px-1 sm:px-4 py-2 space-y-6">
+        {/* Skeleton Top Banner */}
+        <div className="w-full bg-[#0f2954] dark:bg-slate-900 p-3 rounded-2xl flex flex-wrap items-center gap-3 shadow-lg border border-[#1e3a8a]/20 dark:border-white/5 animate-pulse">
+          <div className="flex-1 min-w-[140px] bg-white/10 h-10 rounded-lg"></div>
+          <div className="w-6 h-6 bg-white/10 rounded-full hidden md:block"></div>
+          <div className="flex-1 min-w-[140px] bg-white/10 h-10 rounded-lg"></div>
+          <div className="bg-white/10 h-10 w-24 rounded-lg"></div>
+          <div className="bg-white/10 h-10 w-24 rounded-lg"></div>
+          <div className="bg-white/10 h-10 w-28 rounded-lg"></div>
+        </div>
+
+        {/* Skeleton Split Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Sidebar Skeleton */}
+          <aside className="lg:col-span-3 bg-white dark:bg-[#131926]/90 border border-gray-200 dark:border-white/5 rounded-2xl p-4 space-y-6 shadow-sm animate-pulse">
+            <div className="h-4 bg-gray-200 dark:bg-slate-800 rounded w-1/2 mb-4"></div>
+            <div className="space-y-3">
+              <div className="h-3 bg-gray-200 dark:bg-slate-800 rounded w-3/4"></div>
+              <div className="h-3 bg-gray-200 dark:bg-slate-800 rounded w-5/6"></div>
+              <div className="h-3 bg-gray-200 dark:bg-slate-800 rounded w-2/3"></div>
+            </div>
+            <hr className="border-gray-100 dark:border-white/5" />
+            <div className="h-4 bg-gray-200 dark:bg-slate-800 rounded w-2/3 mb-4"></div>
+            <div className="space-y-3">
+              <div className="h-3 bg-gray-200 dark:bg-slate-800 rounded w-5/6"></div>
+              <div className="h-3 bg-gray-200 dark:bg-slate-800 rounded w-3/4"></div>
+            </div>
+          </aside>
+
+          {/* Right Content Area: 3 Pulse Cards */}
+          <main className="lg:col-span-9 space-y-4">
+            <div className="flex items-center justify-between animate-pulse">
+              <div className="h-4 bg-gray-200 dark:bg-slate-800 rounded w-1/4"></div>
+              <div className="h-4 bg-gray-200 dark:bg-slate-800 rounded w-1/5"></div>
+            </div>
+
+            {[1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="bg-white dark:bg-[#131926]/90 border border-gray-200 dark:border-white/5 rounded-2xl p-4 shadow-sm space-y-4 animate-pulse"
+              >
+                <div className="flex justify-between items-center">
+                  <div className="h-4 bg-gray-200 dark:bg-slate-800 rounded w-1/3"></div>
+                  <div className="h-6 bg-gray-200 dark:bg-slate-800 rounded w-20"></div>
+                </div>
+                <div className="grid grid-cols-3 items-center gap-4 py-2">
+                  <div className="space-y-2">
+                    <div className="h-3 bg-gray-200 dark:bg-slate-800 rounded w-3/4"></div>
+                    <div className="h-5 bg-gray-200 dark:bg-slate-800 rounded w-1/2"></div>
+                  </div>
+                  <div className="flex flex-col items-center space-y-1">
+                    <div className="h-2 bg-gray-200 dark:bg-slate-800 rounded w-full"></div>
+                    <div className="h-3 bg-gray-200 dark:bg-slate-800 rounded w-1/2"></div>
+                  </div>
+                  <div className="space-y-2 text-right">
+                    <div className="h-3 bg-gray-200 dark:bg-slate-800 rounded w-3/4 ml-auto"></div>
+                    <div className="h-5 bg-gray-200 dark:bg-slate-800 rounded w-1/2 ml-auto"></div>
+                  </div>
+                </div>
+                <div className="flex gap-2 pt-2">
+                  <div className="h-8 bg-gray-200 dark:bg-slate-800 rounded w-16"></div>
+                  <div className="h-8 bg-gray-200 dark:bg-slate-800 rounded w-16"></div>
+                  <div className="h-8 bg-gray-200 dark:bg-slate-800 rounded w-16"></div>
+                </div>
+              </div>
+            ))}
+          </main>
+        </div>
       </div>
     );
   }
@@ -198,35 +390,189 @@ export default function Results() {
       
       {/* 1. HORIZONTAL SEARCH PANEL (IRCTC STYLED BANNER) */}
       <div className="w-full bg-[#0f2954] dark:bg-slate-900 text-white p-3 rounded-2xl flex flex-wrap items-center gap-3 shadow-lg border border-[#1e3a8a]/20 dark:border-white/5 transition-colors duration-300">
-        <div className="flex-1 min-w-[140px] bg-white/10 dark:bg-black/20 px-3 py-1.5 rounded-lg border border-white/5">
-          <span className="block text-[8px] uppercase tracking-wider text-slate-300 font-bold">From</span>
-          <span className="text-xs font-black truncate block text-white">{source}</span>
-        </div>
-        <div className="text-lg text-slate-400 hidden md:block">⇄</div>
-        <div className="flex-1 min-w-[140px] bg-white/10 dark:bg-black/20 px-3 py-1.5 rounded-lg border border-white/5">
-          <span className="block text-[8px] uppercase tracking-wider text-slate-300 font-bold">To</span>
-          <span className="text-xs font-black truncate block text-white">{destination}</span>
-        </div>
-        <div className="bg-white/10 dark:bg-black/20 px-3 py-1.5 rounded-lg border border-white/5 min-w-[100px]">
-          <span className="block text-[8px] uppercase tracking-wider text-slate-300 font-bold">Journey Date</span>
-          <span className="text-xs font-black block text-white">{date || "Today"}</span>
-        </div>
-        <div className="bg-white/10 dark:bg-black/20 px-3 py-1.5 rounded-lg border border-white/5 min-w-[100px]">
-          <span className="block text-[8px] uppercase tracking-wider text-slate-300 font-bold">Quota</span>
-          <span className="text-xs font-black block text-white">GENERAL</span>
-        </div>
-        {maxBudget && (
-          <div className="bg-white/10 dark:bg-black/20 px-3 py-1.5 rounded-lg border border-white/5 min-w-[90px]">
-            <span className="block text-[8px] uppercase tracking-wider text-slate-300 font-bold">Max Budget</span>
-            <span className="text-xs font-black block text-emerald-400">₹{maxBudget}</span>
-          </div>
+        {isEditing ? (
+          <>
+            {/* Source Input */}
+            <div className="flex-1 min-w-[180px] relative" ref={editSourceRef}>
+              <span className="block text-[8px] uppercase tracking-wider text-slate-300 font-bold mb-0.5">From</span>
+              <input
+                type="text"
+                value={editSource}
+                onChange={(e) => {
+                  setEditSource(e.target.value);
+                  setShowSourceSuggestions(true);
+                }}
+                onFocus={() => setShowSourceSuggestions(true)}
+                className="w-full bg-white/10 border border-white/20 rounded-lg px-3 py-1 text-xs font-bold text-white focus:outline-none focus:border-orange-500"
+                placeholder="Enter source station"
+              />
+              {showSourceSuggestions && sourceSuggestions.length > 0 && (
+                <ul className="absolute z-50 left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-2xl max-h-48 overflow-y-auto divide-y divide-gray-100 dark:divide-white/5 text-xs text-slate-700 dark:text-slate-200">
+                  {sourceSuggestions.map((st) => (
+                    <li
+                      key={st.code}
+                      onClick={() => {
+                        setEditSource(`${st.name} (${st.code})`);
+                        setEditSourceCode(st.code);
+                        setShowSourceSuggestions(false);
+                      }}
+                      className="px-4 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                    >
+                      <span className="font-bold">{st.code}</span> - {st.name}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* Swap Button */}
+            <button
+              onClick={() => {
+                const tempS = editSource;
+                const tempSC = editSourceCode;
+                setEditSource(editDest);
+                setEditSourceCode(editDestCode);
+                setEditDest(tempS);
+                setEditDestCode(tempSC);
+              }}
+              type="button"
+              className="text-lg text-slate-400 hover:text-white transition-colors cursor-pointer"
+            >
+              ⇄
+            </button>
+
+            {/* Destination Input */}
+            <div className="flex-1 min-w-[180px] relative" ref={editDestRef}>
+              <span className="block text-[8px] uppercase tracking-wider text-slate-300 font-bold mb-0.5">To</span>
+              <input
+                type="text"
+                value={editDest}
+                onChange={(e) => {
+                  setEditDest(e.target.value);
+                  setShowDestSuggestions(true);
+                }}
+                onFocus={() => setShowDestSuggestions(true)}
+                className="w-full bg-white/10 border border-white/20 rounded-lg px-3 py-1 text-xs font-bold text-white focus:outline-none focus:border-orange-500"
+                placeholder="Enter destination station"
+              />
+              {showDestSuggestions && destSuggestions.length > 0 && (
+                <ul className="absolute z-50 left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-2xl max-h-48 overflow-y-auto divide-y divide-gray-100 dark:divide-white/5 text-xs text-slate-700 dark:text-slate-200">
+                  {destSuggestions.map((st) => (
+                    <li
+                      key={st.code}
+                      onClick={() => {
+                        setEditDest(`${st.name} (${st.code})`);
+                        setEditDestCode(st.code);
+                        setShowDestSuggestions(false);
+                      }}
+                      className="px-4 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                    >
+                      <span className="font-bold">{st.code}</span> - {st.name}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* Date Input */}
+            <div className="min-w-[120px]">
+              <span className="block text-[8px] uppercase tracking-wider text-slate-300 font-bold mb-0.5">Journey Date</span>
+              <input
+                type="date"
+                value={editDate}
+                onChange={(e) => setEditDate(e.target.value)}
+                className="w-full bg-white/10 border border-white/20 rounded-lg px-2 py-1 text-xs font-bold text-white focus:outline-none focus:border-orange-500"
+              />
+            </div>
+
+            {/* Budget Input */}
+            <div className="min-w-[100px]">
+              <span className="block text-[8px] uppercase tracking-wider text-slate-300 font-bold mb-0.5">Max Budget</span>
+              <input
+                type="number"
+                value={editBudget}
+                onChange={(e) => setEditBudget(e.target.value)}
+                className="w-full bg-white/10 border border-white/20 rounded-lg px-2 py-1 text-xs font-bold text-white focus:outline-none focus:border-orange-500"
+                placeholder="₹ Any"
+              />
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  if (!editSourceCode) {
+                    alert("Please select a valid source station from suggestions.");
+                    return;
+                  }
+                  if (!editDestCode) {
+                    alert("Please select a valid destination station from suggestions.");
+                    return;
+                  }
+                  if (editSourceCode === editDestCode) {
+                    alert("Source and destination stations cannot be the same.");
+                    return;
+                  }
+                  const params: any = {
+                    source: editSourceCode.toUpperCase(),
+                    destination: editDestCode.toUpperCase(),
+                    mode: initialMode
+                  };
+                  if (editDate) params.date = editDate;
+                  if (deadline) params.deadline = deadline;
+                  if (editBudget) params.budget = editBudget;
+                  setSearchParams(params);
+                  setIsEditing(false);
+                }}
+                className="bg-[#fb731c] hover:bg-[#e05f0d] text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase shadow transition-all cursor-pointer text-center"
+              >
+                Search
+              </button>
+              <button
+                onClick={() => {
+                  setEditSource(source);
+                  setEditSourceCode(source);
+                  setEditDest(destination);
+                  setEditDestCode(destination);
+                  setEditDate(date);
+                  setEditBudget(maxBudget);
+                  setIsEditing(false);
+                }}
+                className="bg-white/10 hover:bg-white/20 text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase shadow transition-all cursor-pointer text-center"
+              >
+                Cancel
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex-1 min-w-[140px] bg-white/10 dark:bg-black/20 px-3 py-1.5 rounded-lg border border-white/5">
+              <span className="block text-[8px] uppercase tracking-wider text-slate-300 font-bold">From</span>
+              <span className="text-xs font-black truncate block text-white">{source}</span>
+            </div>
+            <div className="text-lg text-slate-400 hidden md:block">⇄</div>
+            <div className="flex-1 min-w-[140px] bg-white/10 dark:bg-black/20 px-3 py-1.5 rounded-lg border border-white/5">
+              <span className="block text-[8px] uppercase tracking-wider text-slate-300 font-bold">To</span>
+              <span className="text-xs font-black truncate block text-white">{destination}</span>
+            </div>
+            <div className="bg-white/10 dark:bg-black/20 px-3 py-1.5 rounded-lg border border-white/5 min-w-[100px]">
+              <span className="block text-[8px] uppercase tracking-wider text-slate-300 font-bold">Journey Date</span>
+              <span className="text-xs font-black block text-white">{date || "Today"}</span>
+            </div>
+            {maxBudget && (
+              <div className="bg-white/10 dark:bg-black/20 px-3 py-1.5 rounded-lg border border-white/5 min-w-[90px]">
+                <span className="block text-[8px] uppercase tracking-wider text-slate-300 font-bold">Max Budget</span>
+                <span className="text-xs font-black block text-emerald-400">₹{maxBudget}</span>
+              </div>
+            )}
+            <button
+              onClick={() => setIsEditing(true)}
+              className="bg-[#fb731c] hover:bg-[#e05f0d] text-white px-5 py-2.5 rounded-xl text-xs font-black uppercase shadow transition-all cursor-pointer text-center"
+            >
+              Modify Search
+            </button>
+          </>
         )}
-        <Link 
-          to="/" 
-          className="bg-[#fb731c] hover:bg-[#e05f0d] text-white px-5 py-2.5 rounded-xl text-xs font-black uppercase shadow transition-all cursor-pointer text-center"
-        >
-          Modify Search
-        </Link>
       </div>
 
       {/* 2. SPLIT LAYOUT */}
@@ -417,9 +763,7 @@ export default function Results() {
                       </span>
                     </div>
                     <div className="flex items-center gap-4 text-gray-500 dark:text-gray-400 font-semibold text-[10px]">
-                      <span>Runs On: M T W T F S S</span>
-                      <span className="text-slate-300 dark:text-slate-800">|</span>
-                      <span className="text-orange-500 hover:underline cursor-pointer">Train Schedule</span>
+                      {renderRunningDays(firstTrain.running_days)}
                     </div>
                   </div>
 
@@ -601,8 +945,8 @@ export default function Results() {
 
                                 {showTransfer && nextSeg && (
                                   <div className="bg-amber-500/5 border border-amber-500/10 p-3 rounded-xl text-amber-600 dark:text-amber-400 flex items-center justify-between text-xs font-semibold my-3">
-                                    <span>⚠️ Layover swap transfer at {seg.to_station_name} ({seg.to_station})</span>
-                                    <span>Laying Wait: {formatMinutes(waitTime)}</span>
+                                    <span>⚠️ Layover at {seg.to_station_name} ({seg.to_station})</span>
+                                    <span>Wait Time: {formatMinutes(waitTime)}</span>
                                   </div>
                                 )}
                               </div>
@@ -625,7 +969,7 @@ export default function Results() {
                       onClick={() => toggleExpand(idx)}
                       className="border border-gray-300 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300 px-4 py-2 rounded-xl text-xs font-bold uppercase cursor-pointer transition-all"
                     >
-                      {isExpanded ? "Hide Details" : "Other Routes"}
+                      {isExpanded ? "Hide Details" : "Show Details"}
                     </button>
                   </div>
                 </div>

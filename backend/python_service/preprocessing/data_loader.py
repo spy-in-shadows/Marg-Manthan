@@ -27,7 +27,8 @@ class DataLoader:
             'Source Station': 'source_station',
             'Source Station Name': 'source_station_name',
             'Destination Station': 'destination_station',
-            'Destination Station Name': 'destination_station_name'
+            'Destination Station Name': 'destination_station_name',
+            'Day': 'day'
         }
         self.df = self.df.rename(columns=column_mapping)
         

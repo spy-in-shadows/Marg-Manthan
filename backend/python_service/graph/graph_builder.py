@@ -84,7 +84,8 @@ class GraphBuilder:
                     'arrival_time': row['arrival_time'] if pd.notna(row['arrival_time']) else '00:00:00',
                     'departure_time': row['departure_time'] if pd.notna(row['departure_time']) else '00:00:00',
                     'distance': dist_val,
-                    'seq': int(row['seq'])
+                    'seq': int(row['seq']),
+                    'day': int(row['day']) if 'day' in row and pd.notna(row['day']) else 1
                 })
             self.train_timetable[train_no] = timetable_list
             
