@@ -1,0 +1,22 @@
+# Environment files (only the .example templates are committed)
+.env
+*.env
+.env.*
+!.env.example
+!*.env.example
+
+# Dependencies
+node_modules/
+venv/
+.venv/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Build output
+dist/
+build/
+
+# OS files
+.DS_Store
